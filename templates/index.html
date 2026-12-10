@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rekap IP & IPK UNPAM</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main class="container">
+    <header>
+      <p class="eyebrow">UNIVERSITAS PAMULANG</p>
+      <h1>Rekap IP & IPK</h1>
+      <p class="subtitle">Catat nilai setiap semester dan pantau IPK kumulatifmu.</p>
+    </header>
+
+    <section class="panel">
+      <h2>Data mahasiswa</h2>
+      <div class="form-grid">
+        <label>Nama lengkap<input id="nama" placeholder="Nama mahasiswa"></label>
+        <label>NIM<input id="nim" placeholder="Nomor induk mahasiswa"></label>
+        <label>Semester<select id="semester">
+          <option value="1">Semester 1</option><option value="2">Semester 2</option><option value="3">Semester 3</option><option value="4">Semester 4</option><option value="5">Semester 5</option><option value="6">Semester 6</option><option value="7">Semester 7</option><option value="8">Semester 8</option><option value="9">Semester 9</option><option value="10">Semester 10</option><option value="11">Semester 11</option><option value="12">Semester 12</option><option value="13">Semester 13</option><option value="14">Semester 14</option>
+        </select></label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><h2>Mata kuliah</h2><button class="secondary" id="tambah" type="button">+ Tambah</button></div>
+      <p class="hint">SKS dan nilai dapat diubah sesuai KRS dan hasil akademikmu.</p>
+      <div id="daftar-mk"></div>
+      <button id="hitung" class="primary" type="button">Hitung dan simpan nilai</button>
+      <p id="pesan" role="status"></p>
+    </section>
+
+    <section id="hasil" class="panel hidden">
+      <h2>Hasil perhitungan</h2>
+      <div class="stats">
+        <div class="stat"><span>IP semester</span><strong id="ip">0.00</strong></div>
+        <div class="stat"><span>IPK kumulatif</span><strong id="ipk">0.00</strong></div>
+        <div class="stat"><span>Total SKS</span><strong id="sks">0</strong></div>
+      </div>
+      <div id="detail"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><h2>Riwayat semester</h2><button class="secondary" id="muat" type="button">Muat riwayat</button></div>
+      <div id="riwayat" class="hint">Masukkan NIM, lalu pilih Muat riwayat.</div>
+    </section>
+    <footer>Skala nilai pada aplikasi ini adalah contoh dan harus disesuaikan dengan pedoman resmi kampus.</footer>
+  </main>
+<script>
+const daftar = document.getElementById('daftar-mk');
+const awal = [
+  ['Pendidikan Pancasila',2],['Matematika',3],
+  ['Bahasa Inggris',2],['Pendidikan Agama',2]
+];
+function tambahMK(nama='', sks=2, nilai=0) {
+  const row=document.createElement('div'); row.className='mk-row';
+  row.innerHTML='<input class="mk-nama" aria-label="Nama mata kuliah" placeholder="Nama mata kuliah"><input class="mk-sks" aria-label="SKS" type="number" min="1" max="6" value="'+sks+'"><input class="mk-nilai" aria-label="Nilai" type="number" min="0" max="100" step="0.01" value="'+nilai+'"><button class="remove" type="button" aria-label="Hapus mata kuliah">×</button>';
+  row.querySelector('.mk-nama').value=nama;
+  row.querySelector('.remove').onclick=()=>row.remove();
+  daftar.appendChild(row);
+}
+awal.forEach(x=>tambahMK(x[0],x[1]));
+document.getElementById('tambah').onclick=()=>tambahMK();
+function ambilMK(){
+  return [...document.querySelectorAll('.mk-row')].map(r=>({
+    nama:r.querySelector('.mk-nama').value,
+    sks:r.querySelector('.mk-sks').value,
+    nilai:r.querySelector('.mk-nilai').value
+  }));
+}
+document.getElementById('hitung').onclick=async()=>{
+  const pesan=document.getElementById('pesan'); pesan.textContent='Menghitung...';
+  try{
+    const res=await fetch('/api/hitung',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({nama:document.getElementById('nama').value,nim:document.getElementById('nim').value,
+        semester:document.getElementById('semester').value,mata_kuliah:ambilMK()})});
+    const d=await res.json(); if(!res.ok) throw new Error(d.error||'Terjadi kesalahan.');
+    tampilHasil(d); pesan.textContent='Nilai berhasil dihitung dan disimpan.';
+    muatRiwayat();
+  }catch(e){pesan.textContent=e.message;}
+};
+function tampilHasil(d){
+  document.getElementById('hasil').classList.remove('hidden');
+  document.getElementById('ip').textContent=Number(d.ip).toFixed(2);
+  document.getElementById('ipk').textContent=Number(d.ipk).toFixed(2);
+  document.getElementById('sks').textContent=d.total_sks;
+  document.getElementById('detail').innerHTML='<h3>Rincian nilai</h3><div class="table-wrap"><table><thead><tr><th>Mata kuliah</th><th>SKS</th><th>Nilai</th><th>Huruf</th><th>Bobot</th></tr></thead><tbody>'+
+    d.mata_kuliah.map(x=>'<tr><td>'+aman(x.nama)+'</td><td>'+x.sks+'</td><td>'+x.nilai+'</td><td>'+x.huruf+'</td><td>'+x.bobot.toFixed(1)+'</td></tr>').join('')+'</tbody></table></div>';
+}
+function aman(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function muatRiwayat(){
+  const nim=document.getElementById('nim').value.trim(), box=document.getElementById('riwayat');
+  if(!nim){box.textContent='Isi NIM terlebih dahulu.';return;}
+  box.textContent='Memuat...';
+  try{
+    const res=await fetch('/api/rekap/'+encodeURIComponent(nim)); const d=await res.json();
+    if(!res.ok) throw new Error('Gagal memuat riwayat.');
+    if(!d.semester.length){box.textContent='Belum ada riwayat untuk NIM ini.';return;}
+    box.innerHTML='<p><strong>IPK kumulatif: '+Number(d.ipk).toFixed(2)+'</strong></p>'+d.semester.map(s=>'<div class="history-row"><span>Semester '+s.semester+'</span><strong>IP '+Number(s.ip).toFixed(2)+'</strong><span>'+s.total_sks+' SKS</span></div>').join('');
+  }catch(e){box.textContent=e.message;}
+}
+document.getElementById('muat').onclick=muatRiwayat;
+</script>
+</body>
+</html>
